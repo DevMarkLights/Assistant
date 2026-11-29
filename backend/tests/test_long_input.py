@@ -268,7 +268,10 @@ def test_a_long_message_is_read_part_by_part_and_answered_from_the_notes(fake, m
     # Each part sees the notes the previous one wrote
     assert "(none yet" in reads[0]["messages"][1]["content"]
     assert "notes after 1 parts" in reads[1]["messages"][1]["content"]
-    assert f"notes after {total} parts" in fake.requests[-1]["messages"][1]["content"]
+    # The answer sees every part's notes, each under its own heading: none can be lost to a rewrite
+    final = fake.requests[-1]["messages"][1]["content"]
+    for k in range(1, total + 1):
+        assert f"### Part {k} of {total}\nnotes after {k} parts" in final
     assert all(r["model"] == SMALL for r in fake.requests)  # long_input prefers gpt-oss-20b
     saved = store.jobs[job["id"]]
     assert saved["status"] == "done" and saved["done"] == total
@@ -334,6 +337,16 @@ def test_cancelling_stops_the_job(fake, monkeypatch):
     assert store.jobs[job["id"]]["status"] == "cancelled"
     assert store.replies["ex1"].startswith("Stopped reading your message after 1 of")
     assert len(fake.requests) <= 2 and not store.pushes
+
+
+def test_each_part_gets_an_even_share_of_the_notes_and_reads_see_only_the_latest():
+    assert jobs.part_budget(2) == jobs.PART_NOTES_MAX
+    assert jobs.part_budget(30) == jobs.NOTES_CHARS // 30
+    assert jobs.part_budget(1000) == jobs.PART_NOTES_MIN
+    notes = "\n\n".join(f"### Part {k} of 30\n" + "x" * 500 for k in range(1, 31))
+    recent = jobs._recent(notes)
+    assert len(recent) <= jobs.CONTEXT_NOTES_CHARS + 10
+    assert recent.startswith("…\n\n### Part ") and recent.endswith("x" * 500)
 
 
 def test_short_input_with_small_files_goes_inline():
