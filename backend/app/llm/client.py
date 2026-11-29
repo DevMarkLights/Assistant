@@ -178,18 +178,32 @@ async def _tool_rounds(messages: list[dict], registry, ctx):
             yield {"type": "tool_end", "id": c["id"], "name": c["name"], **registry.describe(c["name"], result)}
 
 
-async def complete_json(messages: list[dict], task: str, purpose: str = "json") -> dict:
-    """One JSON-mode completion for a background task (background_json, titles, morning_brief)."""
-    text = await _ollama_complete(messages) if LOCAL else await _cloud_complete(messages, task, purpose)
+async def complete_json(messages: list[dict], task: str, purpose: str = "json",
+                        max_wait: float | None = None, max_waits: int = 2) -> dict:
+    """One JSON-mode completion for a background task (background_json, titles, morning_brief,
+    long_input). When every model is busy it waits up to max_wait seconds (BACKGROUND_MAX_WAIT by
+    default) for one to free up, at most max_waits times, then raises AllModelsBusy."""
+    if LOCAL:
+        text = await _ollama_complete(messages)
+    else:
+        text = await _cloud_complete(messages, task, purpose, True, max_wait, max_waits)
     return _parse_json(text)
 
 
-async def _ollama_complete(messages: list[dict]) -> str:
+async def complete_text(messages: list[dict], task: str, purpose: str = "text",
+                        max_wait: float | None = None, max_waits: int = 2) -> str:
+    """Like complete_json, for a plain-text (Markdown) reply."""
+    if LOCAL:
+        return await _ollama_complete(messages, json_mode=False)
+    return await _cloud_complete(messages, task, purpose, False, max_wait, max_waits)
+
+
+async def _ollama_complete(messages: list[dict], json_mode: bool = True) -> str:
     payload = {
         "model": CHAT_MODEL,
         "messages": messages,
         "stream": False,
-        "format": "json",
+        **({"format": "json"} if json_mode else {}),
         "options": {"temperature": 0},
     }
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
@@ -202,17 +216,19 @@ async def _ollama_complete(messages: list[dict]) -> str:
 BACKGROUND_MAX_WAIT = 60.0  # a background call waits this long at most for a model to free up
 
 
-async def _cloud_complete(messages: list[dict], task: str, purpose: str) -> str:
+async def _cloud_complete(messages: list[dict], task: str, purpose: str, json_mode: bool = True,
+                          max_wait: float | None = None, max_waits: int = 2) -> str:
     """Tries the task's models in order, failing over on 429s and errors (router.Failover). If all
-    are busy, waits for the first to free up (up to BACKGROUND_MAX_WAIT, twice), as background
+    are busy, waits for the first to free up (up to max_wait, max_waits times), as background
     work isn't in a hurry."""
+    max_wait = BACKGROUND_MAX_WAIT if max_wait is None else max_wait
     estimate = router.estimate(task, messages)
     pick, waits = router.Failover(task, estimate), 0
     while True:
         try:
             model = await pick.next()
         except router.AllModelsBusy as busy:
-            if waits == 2 or busy.wait > BACKGROUND_MAX_WAIT:
+            if waits >= max_waits or busy.wait > max_wait:
                 router.record_event("busy", task, None, "; ".join(busy.reasons))
                 raise
             waits += 1
@@ -226,7 +242,7 @@ async def _cloud_complete(messages: list[dict], task: str, purpose: str) -> str:
                 model=model.id,
                 messages=messages,
                 temperature=0,
-                response_format={"type": "json_object"},
+                **({"response_format": {"type": "json_object"}} if json_mode else {}),
                 **model.options,
             )
         except RateLimitError as e:
@@ -237,7 +253,7 @@ async def _cloud_complete(messages: list[dict], task: str, purpose: str) -> str:
             continue
         resp = raw.parse()
         router.served(task, model, purpose, resp.usage, reservation, raw.headers)
-        return resp.choices[0].message.content
+        return resp.choices[0].message.content or ""
 
 
 def _parse_json(text: str) -> dict:

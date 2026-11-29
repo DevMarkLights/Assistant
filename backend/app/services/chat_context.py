@@ -65,6 +65,9 @@ def fit_history(recent: list[dict]) -> list[tuple[str, str]]:
     budget, used, fitted = HISTORY_TOKENS * 4, 0, []
     for age, ex in enumerate(reversed(recent)):
         user_turn = clip(ex["user_text"], 1000)
+        if ex.get("attachments"):  # the files' text isn't kept in history, only their names
+            user_turn = (user_turn + "\n" if user_turn else "") + "[Attached: " + ", ".join(
+                a["filename"] for a in ex["attachments"]) + "]"
         assistant_turn = clip(ex["assistant_text"], LATEST_REPLY_CHARS if age == 0 else OLDER_REPLY_CHARS)
         cost = len(user_turn) + len(assistant_turn)
         if fitted and used + cost > budget:

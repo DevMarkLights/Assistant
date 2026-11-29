@@ -8,6 +8,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
 from app.services import brief
+from app.services import jobs
 from app.services import reminders
 from app.core.config import MORNING_BRIEF_TIME, SCHEDULER_ENABLED
 from app.core.logs import get_logger
@@ -41,6 +42,9 @@ def start() -> None:
     # ~10s late. max_instances=1 so a slow run never overlaps the next
     _scheduler.add_job(safe(reminders.send_due), IntervalTrigger(seconds=10), id="reminders",
                        max_instances=1, coalesce=True)
+    # Long-input jobs whose server restarted mid-job (their lease ran out) continue from their last part
+    _scheduler.add_job(safe(jobs.resume_stale), IntervalTrigger(minutes=1), id="long_input_jobs",
+                       max_instances=1, coalesce=True, next_run_time=datetime.now(timezone.utc))
     _scheduler.start()
     log.info("scheduler started; morning briefs at %s in each user's timezone, reminders every 10 seconds",
              MORNING_BRIEF_TIME)

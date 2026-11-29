@@ -101,6 +101,66 @@ const BellIcon = () => (
     <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
   </svg>
 );
+const PaperclipIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" />
+  </svg>
+);
+const FileIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5" />
+  </svg>
+);
+
+// File types the server can read (backend app/services/extract.py)
+const ATTACH_TYPES = ".txt,.md,.markdown,.srt,.vtt,.log,.csv,.tsv,.pdf,.xlsx,.xlsm";
+const LONG_TEXT = 1500; // user messages longer than this are collapsed
+
+function formatChars(n) {
+  return n < 1000 ? `${n} characters` : `${Math.round(n / 1000)}K characters`;
+}
+
+// A long pasted message is collapsed to its start, with a toggle to show all of it
+function LongText({ text }) {
+  const [open, setOpen] = useState(false);
+  if (text.length <= LONG_TEXT) return text;
+  return (
+    <>
+      {open ? text : `${text.slice(0, LONG_TEXT).trimEnd()}…`}
+      <button type="button" className="show-all" onClick={() => setOpen(!open)}>
+        {open ? "Show less" : `Show all (${formatChars(text.length)})`}
+      </button>
+    </>
+  );
+}
+
+// Progress of a long-input job (backend app/services/jobs.py) under its reply
+function JobProgress({ job, onCancel, onRetry }) {
+  if (job.status === "queued" || job.status === "running") {
+    const label = job.status === "queued" ? "Waiting to start…"
+      : job.done >= job.total ? "Writing the answer…"
+      : job.total > 1 ? `Reading part ${job.done + 1} of ${job.total}…` : "Reading…";
+    return (
+      <div className="job-progress">
+        <span className="spinner" aria-hidden="true" />
+        <span>{label}</span>
+        {job.total > 1 && <progress max={job.total} value={job.done} />}
+        <button type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    );
+  }
+  if (job.status === "failed") {
+    return (
+      <div className="job-progress failed">
+        <span>Stopped at part {Math.min(job.done + 1, job.total)} of {job.total}</span>
+        <button type="button" onClick={onRetry}>Retry</button>
+      </div>
+    );
+  }
+  return null;
+}
+
 const TOOL_ICONS = {
   get_current_time: ClockIcon,
   remember: MemoryIcon,
@@ -149,6 +209,7 @@ function applyEvent(msg, ev) {
   if (ev.type === "tool_start") {
     return { ...msg, tools: [...msg.tools, { id: ev.id, name: ev.name, label: ev.label, status: "running" }] };
   }
+  if (ev.type === "job") return { ...msg, job: ev.job };
   if (ev.type === "tool_end") {
     return {
       ...msg,
@@ -204,6 +265,9 @@ export default function Chat({ user, onLogout, onUnauthorized }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const inputRef = useRef(null);
+  // Files attached to the next message: { key, filename, status: "uploading" | "ready" | "error", id, chars, parts, error }
+  const [attachments, setAttachments] = useState([]);
+  const fileRef = useRef(null);
 
   // The composer grows with its text (up to the CSS max-height, then it scrolls)
   useLayoutEffect(() => {
@@ -282,19 +346,90 @@ export default function Chat({ user, onLogout, onUnauthorized }) {
     closeOnMobile();
     setActiveId(id);
     setError(null);
+    await loadMessages(id);
+  }
+
+  async function loadMessages(id) {
     const res = await api(`/Assistant/api/conversations/${id}/exchanges`);
     const exchanges = await res.json();
     setMessages(
       exchanges.flatMap((ex) => [
         // user_text is empty for assistant-initiated messages such as the morning brief
-        ...(ex.user_text ? [{ role: "user", text: ex.user_text }] : []),
+        ...(ex.user_text || ex.attachments?.length
+          ? [{ role: "user", text: ex.user_text, attachments: ex.attachments ?? [] }]
+          : []),
         {
           role: "assistant",
           text: ex.assistant_text,
           tools: (ex.tool_calls ?? []).map((t, i) => ({ ...t, id: i, status: "done" })),
+          job: ex.job ?? null,
         },
       ])
     );
+  }
+
+  // While a long-input job in this chat is queued or running, check its progress every few
+  // seconds (only while the app is visible); once it ends, reload the chat to show the answer
+  const activeJobs = messages.filter((m) => m.job && (m.job.status === "queued" || m.job.status === "running"))
+    .map((m) => m.job.id).join(",");
+  useEffect(() => {
+    if (!activeJobs || !activeId) return;
+    const conversation = activeId;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const jobs = await Promise.all(activeJobs.split(",").map((jobId) =>
+          api(`/Assistant/api/jobs/${jobId}`).then((res) => (res.ok ? res.json() : null))));
+        if (jobs.some((j) => j && j.status !== "queued" && j.status !== "running")) {
+          await loadMessages(conversation);
+          return;
+        }
+        setMessages((prev) => prev.map((m) => {
+          const job = m.job && jobs.find((j) => j?.id === m.job.id);
+          return job ? { ...m, job } : m;
+        }));
+      } catch {
+        // a missed check is fine; the next one catches up
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeJobs, activeId]);
+
+  async function jobAction(job, action) {
+    setError(null);
+    const res = await api(`/Assistant/api/jobs/${job.id}/${action}`, { method: "POST" });
+    if (!res.ok) setError((await errorDetail(res)) ?? `${action} failed: ${res.status}`);
+    if (activeId) await loadMessages(activeId);
+  }
+
+  async function errorDetail(res) {
+    try {
+      const body = await res.json();
+      return typeof body.detail === "string" ? body.detail : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function attachFiles(files) {
+    for (const file of files) {
+      const key = `${file.name}-${Date.now()}-${Math.random()}`;
+      setAttachments((prev) => [...prev, { key, filename: file.name, status: "uploading" }]);
+      const update = (fields) => setAttachments((prev) => prev.map((a) => (a.key === key ? { ...a, ...fields } : a)));
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await api("/Assistant/api/uploads", { method: "POST", body: form });
+        if (!res.ok) {
+          update({ status: "error", error: (await errorDetail(res)) ?? `Upload failed: ${res.status}` });
+          continue;
+        }
+        update({ status: "ready", ...(await res.json()) });
+      } catch (err) {
+        update({ status: "error", error: err.message });
+      }
+    }
   }
 
   async function newConversation() {
@@ -357,18 +492,23 @@ export default function Chat({ user, onLogout, onUnauthorized }) {
     }
   }
 
+  const ready = attachments.filter((a) => a.status === "ready");
+  const uploading = attachments.some((a) => a.status === "uploading");
+  const canSend = !busy && !uploading && (input.trim() || ready.length > 0);
+
   async function send(e) {
     e.preventDefault();
     const text = input.trim();
-    if (!text || busy) return;
+    if (!canSend) return;
     setInput("");
-    await sendMessage(text);
+    setAttachments([]);
+    await sendMessage(text, { attachments: ready });
   }
 
   // Sends a message and streams the reply into the chat. Voice mode uses it too: `voice` asks the
   // server for a reply suited to reading aloud, and `onEvent` sees every streamed event.
   // Resolves with { error } once the reply is complete.
-  async function sendMessage(text, { voice = false, onEvent } = {}) {
+  async function sendMessage(text, { voice = false, onEvent, attachments: files = [] } = {}) {
     if (busy) return { error: "Still working on the last message." };
     setBusy(true);
     setError(null);
@@ -377,17 +517,17 @@ export default function Chat({ user, onLogout, onUnauthorized }) {
       const id = activeId ?? (await newConversation());
       setMessages((prev) => [
         ...prev,
-        { role: "user", text },
-        { role: "assistant", text: "", tools: [] },
+        { role: "user", text, attachments: files.map((a) => ({ filename: a.filename, chars: a.chars })) },
+        { role: "assistant", text: "", tools: [], job: null },
       ]);
 
       const res = await api(`/Assistant/api/conversations/${id}/chat`, {
         method: "POST",
         // Asks for the event stream; without this header the server sends plain text
         headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
-        body: JSON.stringify({ message: text, voice }),
+        body: JSON.stringify({ message: text, voice, attachment_ids: files.map((a) => a.id) }),
       });
-      if (!res.ok) throw new Error(`Chat failed: ${res.status}`);
+      if (!res.ok) throw new Error((await errorDetail(res)) ?? `Chat failed: ${res.status}`);
 
       // The reply streams as newline-delimited JSON events; a read can end mid-line, so keep the tail
       const reader = res.body.getReader();
@@ -610,9 +750,22 @@ export default function Chat({ user, onLogout, onUnauthorized }) {
                       ) : busy && i === messages.length - 1 && !m.tools?.some((t) => t.status === "running") ? (
                         "..."
                       ) : null}
+                      {m.job && (
+                        <JobProgress job={m.job} onCancel={() => jobAction(m.job, "cancel")}
+                          onRetry={() => jobAction(m.job, "retry")} />
+                      )}
                     </>
                   ) : (
-                    m.text
+                    <>
+                      {m.attachments?.length > 0 && (
+                        <div className="attached">
+                          {m.attachments.map((a, j) => (
+                            <span key={j} className="file-chip"><FileIcon />{a.filename}</span>
+                          ))}
+                        </div>
+                      )}
+                      {m.text && <LongText text={m.text} />}
+                    </>
                   )}
                 </div>
               ))}
@@ -620,7 +773,33 @@ export default function Chat({ user, onLogout, onUnauthorized }) {
 
             {error && <p className="error">{error}</p>}
 
+            {attachments.length > 0 && (
+              <div className="attachments">
+                {attachments.map((a) => (
+                  <span key={a.key} className={`file-chip ${a.status}`} title={a.error ?? ""}>
+                    {a.status === "uploading" ? <span className="spinner" aria-hidden="true" /> : <FileIcon />}
+                    <span className="name">{a.filename}</span>
+                    <span className="meta">
+                      {a.status === "uploading" ? "reading…" : a.status === "error" ? a.error
+                        : a.parts > 1 ? `${formatChars(a.chars)}, read in ~${a.parts} parts` : formatChars(a.chars)}
+                    </span>
+                    <button type="button" className="remove" aria-label={`Remove ${a.filename}`}
+                      onClick={() => setAttachments((prev) => prev.filter((x) => x.key !== a.key))}>×</button>
+                  </span>
+                ))}
+              </div>
+            )}
+
             <form className="composer" onSubmit={send}>
+              <input ref={fileRef} type="file" accept={ATTACH_TYPES} multiple hidden
+                onChange={(e) => {
+                  attachFiles([...e.target.files]);
+                  e.target.value = ""; // picking the same file again still fires onChange
+                }} />
+              <button type="button" className="icon-button attach-button" onClick={() => fileRef.current?.click()}
+                disabled={busy} aria-label="Attach a file" title="Attach a file (PDF, spreadsheet, CSV, text)">
+                <PaperclipIcon />
+              </button>
               <textarea
                 ref={inputRef}
                 rows={1}
@@ -644,7 +823,7 @@ export default function Chat({ user, onLogout, onUnauthorized }) {
                   <MicIcon />
                 </button>
               )}
-              <button type="submit" disabled={busy || !input.trim()}>
+              <button type="submit" disabled={!canSend}>
                 Send
               </button>
             </form>

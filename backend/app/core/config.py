@@ -38,6 +38,17 @@ RECENCY_HALF_LIFE_DAYS = float(os.getenv("RECENCY_HALF_LIFE_DAYS", "30"))
 # Users with at most this many facts get all of them in every prompt; above it, only the most similar
 ALL_FACTS_LIMIT = int(os.getenv("ALL_FACTS_LIMIT", "100"))
 
+# Long input (pasted text and attached files; app/services/jobs.py). A message with more than
+# LONG_INPUT_CHARS of text goes to a background job instead of one chat request: it's read in parts
+# of about CHUNK_CHARS (~3K tokens), keeping running notes of at most NOTES_CHARS, then answered
+# from the notes, so every request stays under Groq's 8K tokens a minute. Inputs over
+# LONG_INPUT_MAX_CHARS (~80K tokens) are refused; uploads are capped at UPLOAD_MAX_MB.
+LONG_INPUT_CHARS = int(os.getenv("LONG_INPUT_CHARS", "12000"))
+CHUNK_CHARS = int(os.getenv("CHUNK_CHARS", "12000"))
+NOTES_CHARS = int(os.getenv("NOTES_CHARS", "5000"))
+LONG_INPUT_MAX_CHARS = int(os.getenv("LONG_INPUT_MAX_CHARS", "320000"))
+UPLOAD_MAX_MB = int(os.getenv("UPLOAD_MAX_MB", "10"))
+
 # Cloud LLM providers, models and per-task routing live in models.yaml (app/llm/providers.py); their
 # API keys stay here in .env (e.g. GROQ_API_KEY), named by each provider's key_env.
 

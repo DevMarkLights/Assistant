@@ -101,6 +101,11 @@ tasks:
     needs: [transcription]
     max_output: 0
     models: [whisper-large-v3-turbo, whisper-large-v3]
+  long_input:  # long pasted text and attached files, read in parts by a background job (services/jobs.py)
+    personal_data: true
+    needs: [json_mode]
+    max_output: 1500  # the running notes (NOTES_CHARS) or the final answer
+    models: [gpt-oss-20b, gpt-oss-120b]
   morning_brief:
     personal_data: true
     needs: [json_mode]

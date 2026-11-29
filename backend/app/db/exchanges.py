@@ -5,7 +5,7 @@ from pymongo import ASCENDING
 
 from .client import VECTOR_INDEX, exchanges, keyword_search, now
 
-__all__ = ['add_exchange', 'list_exchanges', 'last_exchange_embedding', 'search_exchanges', 'keyword_search_exchanges']
+__all__ = ['add_exchange', 'set_exchange_reply', 'list_exchanges', 'last_exchange_embedding', 'search_exchanges', 'keyword_search_exchanges']
 
 
 def _exchange_out(doc: dict) -> dict:
@@ -15,14 +15,19 @@ def _exchange_out(doc: dict) -> dict:
         "user_text": doc["user_text"],
         "assistant_text": doc["assistant_text"],
         "tool_calls": doc.get("tool_calls", []),
+        "attachments": doc.get("attachments", []),
+        "job_id": doc.get("job_id"),
         "created_at": doc["created_at"].isoformat(),
     }
 
 
 async def add_exchange(user_id: str, conversation_id: str, user_text: str, assistant_text: str,
                        embedding: list[float] | None, embed_model: str,
-                       tool_calls: list[dict] | None = None) -> str:
-    """user_text may be "" for assistant-initiated messages such as the morning brief."""
+                       tool_calls: list[dict] | None = None, attachments: list[dict] | None = None,
+                       job_id: str | None = None) -> str:
+    """user_text may be "" for assistant-initiated messages such as the morning brief.
+    attachments: [{"filename", "chars"}] of files sent with the message (their text isn't kept
+    here). job_id: the long-input job that writes this exchange's reply (services/jobs.py)."""
     doc = {
         "_id": uuid.uuid4().hex,
         "user_id": user_id,
@@ -36,8 +41,21 @@ async def add_exchange(user_id: str, conversation_id: str, user_text: str, assis
         doc["embedding"] = embedding
     if tool_calls:
         doc["tool_calls"] = tool_calls  # what the chat UI shows for each call: name, summary, detail
+    if attachments:
+        doc["attachments"] = attachments
+    if job_id:
+        doc["job_id"] = job_id
     await exchanges.insert_one(doc)
     return doc["_id"]
+
+
+async def set_exchange_reply(user_id: str, exchange_id: str, assistant_text: str,
+                             embedding: list[float] | None = None, embed_model: str | None = None) -> None:
+    """Replaces a reply written later (a long-input job's answer), with its embedding if given."""
+    update = {"assistant_text": assistant_text}
+    if embedding is not None:
+        update |= {"embedding": embedding, "embed_model": embed_model}
+    await exchanges.update_one({"_id": exchange_id, "user_id": user_id}, {"$set": update})
 
 
 async def list_exchanges(user_id: str, conversation_id: str) -> list[dict]:

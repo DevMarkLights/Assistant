@@ -29,8 +29,9 @@ class TitleUpdate(BaseModel):
     title: str = Field(max_length=100)
 
 class ChatRequest(BaseModel):
-    message: str = Field(min_length=1)
+    message: str = ""  # may be empty when files are attached
     voice: bool = False  # sent from voice mode: the reply will be read aloud
+    attachment_ids: list[str] = Field(default_factory=list, max_length=10)  # from POST /uploads
 
 class Credentials(BaseModel):
     username: str = Field(min_length=1, max_length=64)
