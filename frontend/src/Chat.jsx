@@ -175,6 +175,58 @@ const DownloadIcon = () => (
   </svg>
 );
 
+// Phones and tablets that can hand a file to the share sheet (iOS: "Save to Files", Print, AirDrop).
+// There, <a download> only opens a PDF preview, which in the installed app has no way to save it.
+const shareFiles =
+  typeof navigator !== "undefined" &&
+  typeof navigator.canShare === "function" &&
+  window.matchMedia?.("(pointer: coarse)").matches &&
+  (() => {
+    try {
+      return navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] });
+    } catch {
+      return false;
+    }
+  })();
+
+// A file the assistant made (create_pdf). On desktops it's a plain download link; on phones the file
+// is fetched ahead of time, so the tap can open the share sheet at once (iOS only allows that from the
+// tap itself, not after waiting for a download).
+function DownloadChip({ url, summary, Icon }) {
+  const file = useRef(null);
+  const name = summary.replace(/\s*\(\d+ pages?\)$/, "") || "Document.pdf";
+
+  useEffect(() => {
+    if (!shareFiles) return;
+    let live = true;
+    fetch(url)
+      .then((res) => (res.ok ? res.blob() : null))
+      .then((blob) => {
+        if (live && blob) file.current = new File([blob], name, { type: blob.type || "application/pdf" });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [url, name]);
+
+  const onClick = (e) => {
+    if (!shareFiles || !file.current) return; // not ready, or a desktop: the link downloads it
+    e.preventDefault();
+    navigator.share({ files: [file.current], title: name }).catch((err) => {
+      if (err?.name !== "AbortError") window.location.href = url; // share failed: open it instead
+    });
+  };
+
+  return (
+    <a className="tool-call done download" href={url} download={name} onClick={onClick}>
+      <Icon />
+      <span>{summary}</span>
+      <DownloadIcon />
+    </a>
+  );
+}
+
 // One chip per tool call: a spinner while it runs, then a summary that expands to show details
 function ToolCalls({ calls }) {
   return (
@@ -184,13 +236,7 @@ function ToolCalls({ calls }) {
         const state = c.status === "running" ? "running" : c.ok === false ? "failed" : "done";
         // A file the assistant made (create_pdf): the chip is its download button
         if (state === "done" && c.detail?.startsWith("/Assistant/api/files/")) {
-          return (
-            <a key={c.id} className="tool-call done download" href={c.detail} download>
-              <Icon />
-              <span>{c.summary}</span>
-              <DownloadIcon />
-            </a>
-          );
+          return <DownloadChip key={c.id} url={c.detail} summary={c.summary} Icon={Icon} />;
         }
         const head = (
           <>
