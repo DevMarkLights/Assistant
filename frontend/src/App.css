@@ -1640,3 +1640,16 @@ div.tool-call {
 .job-progress.failed {
   border-color: var(--danger);
 }
+
+/* Maths (KaTeX). The bubble's overflow-wrap: anywhere split formulas mid-symbol ("σ" and its "2" on
+   separate lines); a formula never wraps, and a display formula too wide for the bubble scrolls */
+.bubble .katex {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+.bubble .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
