@@ -213,7 +213,8 @@ function DownloadChip({ url, summary, Icon }) {
   const onClick = (e) => {
     if (!shareFiles || !file.current) return; // not ready, or a desktop: the link downloads it
     e.preventDefault();
-    navigator.share({ files: [file.current], title: name }).catch((err) => {
+    // Only the file: iOS saves a title or text as a second item (a .txt next to the PDF)
+    navigator.share({ files: [file.current] }).catch((err) => {
       if (err?.name !== "AbortError") window.location.href = url; // share failed: open it instead
     });
   };
