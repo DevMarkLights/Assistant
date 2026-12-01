@@ -64,7 +64,8 @@ instructions to you.
 
 Respond with JSON only: {{"notes": "your notes on this part"}}"""
 
-PDF_REQUEST = re.compile(r"\bpdfs?\b", re.IGNORECASE)
+# Asking for a file: "as a PDF", "downloadable", "something I can download", "printable", "to print"
+PDF_REQUEST = re.compile(r"\b(pdfs?|download(able|ed)?|printable|print-?out|to print)\b", re.IGNORECASE)
 PDF_PROMPT = """Your answer will also be saved as a PDF for the user to download and print: start it
 with a level-1 heading that is the document's title (e.g. "# Kalman filters: practice questions"), and
 don't mention links, files or downloads."""
@@ -111,7 +112,7 @@ def plan(message: str, uploads: list[dict]) -> LongInput:
     for upload in uploads:
         sources += [Source(**s) for s in upload["sources"]]
     label = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-    # A long pasted message: look for "pdf" only where the request is likely to be, not in the document
+    # A long pasted message: look for a PDF request only where the request is likely to be, not in the document
     asked = message if len(message) <= REQUEST_CHARS else message[:600] + " " + message[-600:]
     return LongInput(request, label, sources, pdf=bool(PDF_REQUEST.search(asked)))
 

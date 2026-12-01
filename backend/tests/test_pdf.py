@@ -98,6 +98,10 @@ def test_a_job_makes_a_pdf_only_when_asked():
     upload = {"filename": "lecture.pdf", "chars": 50_000, "sources": [{"name": "lecture.pdf", "kind": "text", "text": "x"}]}
     assert jobs.plan("Make me a study guide as a PDF", [upload]).pdf
     assert not jobs.plan("Make me some practice questions", [upload]).pdf
+    assert jobs.plan("Create me downloadable practice questions from this lecture transcript", [upload]).pdf
+    assert jobs.plan("Make a study guide I can download", [upload]).pdf
+    assert jobs.plan("Make a printable cheat sheet", [upload]).pdf
+    assert not jobs.plan("Explain the print statements in this code", [upload]).pdf
     # In a long pasted message only the start and end count, not "pdf" inside the document
     pasted = "Summarize this.\n\n" + "words " * 500 + "see the pdf slides " + "words " * 500
     assert not jobs.plan(pasted, []).pdf
