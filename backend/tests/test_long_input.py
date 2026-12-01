@@ -349,6 +349,18 @@ def test_each_part_gets_an_even_share_of_the_notes_and_reads_see_only_the_latest
     assert recent.startswith("…\n\n### Part ") and recent.endswith("x" * 500)
 
 
+def test_a_runaway_list_counts_as_repetitive_but_real_notes_do_not():
+    runaway = "- New tickets " + ", ".join(f"T-{n}" for n in range(1212, 1500))
+    notes = ("- Part 1 introduces the triage prompt and the first 12 tickets (T-1001 to T-1012).\n"
+             "- Priority rules: urgent for lockouts, repeated charges or legal threats; high for a single wrong "
+             "charge or a broken paid feature; medium within days; low for questions and ideas.\n"
+             "- Categories: billing_error, payment_failure, refund_request, plan_change, login_issue, bug_report.\n"
+             "- Most tickets are duplicate charges and 2FA lockouts after a phone change; two mention chargebacks.\n"
+             "- T-1008 and T-1011 are from the same customer, who is getting angrier.")
+    assert jobs._repetitive(runaway)
+    assert not jobs._repetitive(notes)
+
+
 def test_short_input_with_small_files_goes_inline():
     upload = {"filename": "todo.txt", "chars": 20, "sources": [{"name": "todo.txt", "kind": "text", "text": "buy milk"}]}
     assert not jobs.is_long("What's on my list?", [upload])

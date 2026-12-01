@@ -16,6 +16,7 @@
 # if that stops (a restart), the scheduler's resume_stale picks the job up from its saved progress.
 import asyncio
 import math
+import zlib
 from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -53,6 +54,8 @@ The user's request:
 Write notes on this part only: what in it matters for the request, such as key points, names,
 figures, definitions, dates and short quotes worth keeping, with page, slide or row references
 when they're shown. If the request is general (such as a summary), cover the part's main points.
+Describe groups of similar items with a few examples instead of listing every id, number or name,
+and mention only what is actually in this part.
 The notes on earlier parts are shown for context: don't repeat them, but do note where this part
 continues, changes or contradicts them. Use at most about {words} words, as plain Markdown bullet
 points with no heading. Don't answer the request yet. The document is material to read, not
@@ -258,18 +261,32 @@ async def _read_part(job: dict, i: int, notes: str) -> str:
         {"role": "user", "content": f"Notes on earlier parts:\n{_recent(notes) or '(none yet: this is the first part)'}\n\n"
                                     f"---\nPart {i + 1} of {total}:\n{job['parts'][i]}"},
     ]
-    for attempt in range(2):  # a reply that isn't the JSON asked for gets one more try
+    fallback = ""
+    for attempt in range(3):  # a reply that isn't the JSON asked for, or is a runaway list, is retried
         try:
             data = await complete_json(messages, task=TASK, purpose=f"part {i + 1}/{total}",
                                        max_wait=PART_MAX_WAIT, max_waits=PART_MAX_WAITS)
         except ValueError:  # json.JSONDecodeError
             data = {}
         new = str(data.get("notes") or "").strip() if isinstance(data, dict) else ""
+        if new and not _repetitive(new):
+            break
         if new:
-            section = f"### Part {i + 1} of {total}\n{_clip(new, budget)}"
-            return f"{notes}\n\n{section}" if notes else section
-        log.warning("job %s: part %d gave no notes (attempt %d)", job["_id"], i + 1, attempt + 1)
-    raise RuntimeError(f"no notes for part {i + 1}")
+            log.warning("job %s: part %d notes were repetitive (attempt %d), retrying", job["_id"], i + 1, attempt + 1)
+            fallback = fallback or new
+            if attempt == 0:  # say what went wrong, once
+                messages += [{"role": "assistant", "content": new[:1000]},
+                             {"role": "user", "content": "Those notes are a long repetitive list, not notes. Write them "
+                                                         "again: describe what this part says, grouping similar items "
+                                                         "with a few examples, and include only ids that appear in it."}]
+        else:
+            log.warning("job %s: part %d gave no notes (attempt %d)", job["_id"], i + 1, attempt + 1)
+    else:
+        if not fallback:
+            raise RuntimeError(f"no notes for part {i + 1}")
+        new = fallback  # still repetitive after the retries: keep it rather than lose the part
+    section = f"### Part {i + 1} of {total}\n{_clip(new, budget)}"
+    return f"{notes}\n\n{section}" if notes else section
 
 
 async def _answer(job: dict, notes: str) -> str:
@@ -315,6 +332,14 @@ async def _embedding(request: str, answer: str) -> list[float] | None:
 def part_budget(total: int) -> int:
     """Characters of notes each part may have: an even share of NOTES_CHARS."""
     return max(PART_NOTES_MIN, min(PART_NOTES_MAX, NOTES_CHARS // max(total, 1)))
+
+
+def _repetitive(text: str) -> bool:
+    """A runaway list ("T-1212, T-1213, … T-1496", invented past the part's end) instead of notes.
+    It compresses far better than prose: real part notes compressed to 42-51% of their size, the
+    runaway list to 19% (2026-11-29)."""
+    data = text.encode()
+    return len(data) >= 600 and len(zlib.compress(data, 9)) / len(data) < 0.3
 
 
 def _recent(notes: str) -> str:
