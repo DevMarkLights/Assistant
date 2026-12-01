@@ -47,11 +47,13 @@ async def create_pdf(ctx: ToolContext, title: str, content: str | None = None) -
         previous = next((ex for ex in reversed(exchanges) if ex["assistant_text"].strip()), None)
         if previous is None:
             return "Error: there's no previous reply in this chat to make a PDF of. Write the document in content."
+        content, source = previous["assistant_text"], "previous reply"
         if previous.get("job_id"):
-            job = await db.get_job(ctx.user_id, previous["job_id"])
+            job = await db.get_job(ctx.user_id, previous["job_id"], full=True)
             if job and job["status"] in ("queued", "running"):
                 return "Error: the previous reply is still being written (a long document is being read). Try again when it's done."
-        content, source = previous["assistant_text"], "previous reply"
+            # A job that made a PDF only says so in the chat; its answer is kept on the job
+            content = (job or {}).get("answer") or content
     try:
         data = await pdf.render(title, content, pdf.subtitle(tz=ctx.tz))
     except pdf.PdfError as e:

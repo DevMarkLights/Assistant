@@ -94,6 +94,24 @@ def test_the_tool_waits_for_a_reply_that_is_still_being_written(monkeypatch):
     assert result.startswith("Error: the previous reply is still being written")
 
 
+def test_the_tool_prints_a_finished_jobs_answer_not_its_one_line_reply(monkeypatch):
+    _fake_db(monkeypatch, [{"assistant_text": "Here's your PDF: **Study guide.pdf (2 pages)**.", "job_id": "j1"}])
+    printed = []
+
+    async def get_job(user_id, job_id, full=False):
+        job = {"status": "done", "answer": "# Study guide\n\nThe whole document."}
+        return job if full else {"status": "done"}  # like db.get_job: the answer only in the full document
+
+    async def render(title, markdown, subtitle_text=""):
+        printed.append(markdown)
+        return b"%PDF-1.4 /Type /Page "
+
+    monkeypatch.setattr(db, "get_job", get_job)
+    monkeypatch.setattr(documents.pdf, "render", render)
+    asyncio.run(documents.create_pdf(ToolContext("u1", "c1"), title="Study guide"))
+    assert printed == ["# Study guide\n\nThe whole document."]
+
+
 def test_a_job_makes_a_pdf_only_when_asked():
     upload = {"filename": "lecture.pdf", "chars": 50_000, "sources": [{"name": "lecture.pdf", "kind": "text", "text": "x"}]}
     assert jobs.plan("Make me a study guide as a PDF", [upload]).pdf

@@ -66,9 +66,10 @@ Respond with JSON only: {{"notes": "your notes on this part"}}"""
 
 # Asking for a file: "as a PDF", "downloadable", "something I can download", "printable", "to print"
 PDF_REQUEST = re.compile(r"\b(pdfs?|download(able|ed)?|printable|print-?out|to print)\b", re.IGNORECASE)
-PDF_PROMPT = """Your answer will also be saved as a PDF for the user to download and print: start it
-with a level-1 heading that is the document's title (e.g. "# Kalman filters: practice questions"), and
-don't mention links, files or downloads."""
+PDF_PROMPT = """Your answer is the content of a PDF for the user to download and print: start it with
+a level-1 heading that is the document's title (e.g. "# Kalman filters: practice questions"), then go
+straight into the content. No introduction or closing lines (nothing like "Below is…" or "Feel free
+to…"), and don't mention links, files or downloads."""
 
 ANSWER_PROMPT = """You are a personal assistant. Be concise and helpful. Today is {today}.
 
@@ -254,9 +255,13 @@ async def _work(job: dict) -> None:
         return
 
     chips = await _make_pdf(job, answer) if job.get("pdf") else None
-    await db.set_exchange_reply(user_id, job["exchange_id"], answer, await _embedding(job["request"], answer),
+    # With a PDF the chat just says it's ready (the document is in the PDF and kept on the job);
+    # if the PDF failed, the answer is shown in the chat instead
+    reply = f"Here's your PDF: **{chips[0]['summary']}**." if chips and chips[0]["ok"] else answer
+    await db.set_exchange_reply(user_id, job["exchange_id"], reply, await _embedding(job["request"], answer),
                                 EMBED_MODEL, tool_calls=chips)
-    if not await db.set_job_status(user_id, job_id, "done", ["running"], notes=notes, finished_at=db.now()):
+    if not await db.set_job_status(user_id, job_id, "done", ["running"], notes=notes, answer=answer,
+                                   finished_at=db.now()):
         return
     log.info("job %s done: %d parts in %.0fs", job_id, total, asyncio.get_running_loop().time() - started)
     await push.send_push(user_id, f"Finished reading {job['label']}", _preview(answer),

@@ -387,3 +387,18 @@ def test_short_input_with_small_files_goes_inline():
 def test_csv_module_is_used_for_quoting():  # a cell with a comma stays one cell
     [source] = extract.extract("a.csv", b'a,b\n"x, y",2\n', 1000)
     assert list(csv.reader(io.StringIO(source.text))) == [["a", "b"], ["x, y", "2"]]
+
+
+@needs_cloud
+def test_with_a_pdf_the_chat_reply_is_one_line_and_the_answer_is_kept_on_the_job(fake, monkeypatch):
+    store = FakeDB().install(monkeypatch)
+
+    async def make_pdf(job, answer):
+        return [{"name": "create_pdf", "ok": True, "summary": "Study guide.pdf (2 pages)",
+                 "detail": "/Assistant/api/files/" + "f" * 32}]
+
+    monkeypatch.setattr(jobs, "_make_pdf", make_pdf)
+    job = _run_job(store, "Make me a study guide as a PDF.\n\n" + _document(6))
+    saved = store.jobs[job["id"]]
+    assert saved["pdf"] and saved["answer"] == "The answer."
+    assert store.replies["ex1"] == "Here's your PDF: **Study guide.pdf (2 pages)**."
