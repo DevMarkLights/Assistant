@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import "katex/dist/katex.min.css";
-import rehypeKatex from "rehype-katex";
-import rehypeRaw from "rehype-raw";
-import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
+import { mathDelimiters, narrowColumns, rehypePlugins, remarkPlugins } from "./markdown";
 import Memory from "./Memory";
 import Settings from "./Settings";
 import Usage from "./Usage";
@@ -38,37 +34,6 @@ const PencilIcon = () => (
   </svg>
 );
 
-// GFM adds tables, strikethrough and task lists. Models also emit inline HTML such as <br> in
-// table cells: rehype-raw parses it and rehype-sanitize (GitHub's allowlist) strips anything unsafe.
-// Maths: remark-math finds $$…$$ and KaTeX renders it, after sanitizing (so KaTeX's own markup is
-// kept). The sanitizer must keep remark-math's classes, or KaTeX never sees the maths. Single $ isn't
-// maths, so prices like "$299 a month" stay text; mathDelimiters turns the \(…\) and \[…\] that
-// models write into $$.
-const sanitizeSchema = {
-  ...defaultSchema,
-  attributes: {
-    ...defaultSchema.attributes,
-    code: [["className", /^language-./, "math-inline", "math-display"]],
-  },
-};
-const remarkPlugins = [remarkGfm, [remarkMath, { singleDollarTextMath: false }]];
-const rehypePlugins = [rehypeRaw, [rehypeSanitize, sanitizeSchema], [rehypeKatex, { throwOnError: false }]];
-
-// \(x\) becomes $$x$$ (inline); \[x\] becomes a $$ block when it's on lines of its own, else inline
-// (inside a table row, a block would break the table). Code spans and fenced code are left alone.
-function mathDelimiters(text) {
-  if (!text.includes("\\(") && !text.includes("\\[")) return text;
-  return text
-    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
-    .map((piece, i) => {
-      if (i % 2 === 1) return piece; // code
-      return piece
-        .replace(/^[ \t]*\\\[([\s\S]+?)\\\][ \t]*$/gm, (_, m) => `\n$$\n${m.trim()}\n$$\n`)
-        .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => `$$${m.replace(/\s*\n\s*/g, " ").trim()}$$`)
-        .replace(/\\\((.+?)\\\)/g, (_, m) => `$$${m.trim()}$$`);
-    })
-    .join("");
-}
 // react-markdown passes its syntax-tree `node` to custom components; keep it off the DOM element
 function domProps(props) {
   const rest = { ...props };
@@ -77,9 +42,9 @@ function domProps(props) {
 }
 const markdownComponents = {
   // Wide tables scroll sideways instead of squashing the bubble on phones
-  table: (props) => (
+  table: ({ node, ...props }) => (
     <div className="table-wrap">
-      <table {...domProps(props)} />
+      <table {...props} className={narrowColumns(node) || undefined} />
     </div>
   ),
   a: (props) => <a {...domProps(props)} target="_blank" rel="noopener noreferrer" />,
@@ -201,7 +166,14 @@ const TOOL_ICONS = {
   remind_me: BellIcon,
   list_reminders: BellIcon,
   cancel_reminder: BellIcon,
+  create_pdf: FileIcon,
 };
+
+const DownloadIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+  </svg>
+);
 
 // One chip per tool call: a spinner while it runs, then a summary that expands to show details
 function ToolCalls({ calls }) {
@@ -210,6 +182,16 @@ function ToolCalls({ calls }) {
       {calls.map((c) => {
         const Icon = TOOL_ICONS[c.name] ?? ToolIcon;
         const state = c.status === "running" ? "running" : c.ok === false ? "failed" : "done";
+        // A file the assistant made (create_pdf): the chip is its download button
+        if (state === "done" && c.detail?.startsWith("/Assistant/api/files/")) {
+          return (
+            <a key={c.id} className="tool-call done download" href={c.detail} download>
+              <Icon />
+              <span>{c.summary}</span>
+              <DownloadIcon />
+            </a>
+          );
+        }
         const head = (
           <>
             {state === "running" ? <span className="spinner" aria-hidden="true" /> : <Icon />}

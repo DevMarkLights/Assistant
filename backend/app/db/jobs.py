@@ -32,8 +32,9 @@ def new_job_id() -> str:
 
 
 async def add_job(user_id: str, job_id: str, conversation_id: str, exchange_id: str, request: str, label: str,
-                  parts: list[str], lease_seconds: float) -> dict:
-    doc = {"_id": job_id, "user_id": user_id, "conversation_id": conversation_id,
+                  parts: list[str], lease_seconds: float, pdf: bool = False) -> dict:
+    """pdf: the user asked for a PDF, so the answer is also saved as one (services/jobs.py)."""
+    doc = {"_id": job_id, "pdf": pdf, "user_id": user_id, "conversation_id": conversation_id,
            "exchange_id": exchange_id, "request": request, "label": label, "parts": parts, "done": 0,
            "notes": "", "status": "queued", "error": None, "lease_until": _lease(lease_seconds),
            "created_at": now(), "updated_at": now()}

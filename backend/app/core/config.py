@@ -50,6 +50,13 @@ NOTES_CHARS = int(os.getenv("NOTES_CHARS", "16000"))
 LONG_INPUT_MAX_CHARS = int(os.getenv("LONG_INPUT_MAX_CHARS", "320000"))
 UPLOAD_MAX_MB = int(os.getenv("UPLOAD_MAX_MB", "10"))
 
+# PDFs (services/pdf.py): Node renders the reply with the frontend's Markdown setup
+# (frontend/pdf/render.mjs, so frontend/node_modules must be installed) and headless Chromium prints
+# it. Left empty, CHROMIUM_PATH is looked up (chromium, chromium-browser, Google Chrome on macOS).
+CHROMIUM_PATH = os.getenv("CHROMIUM_PATH", "")
+NODE_BIN = os.getenv("NODE_BIN", "node")  # not NODE_PATH, which Node itself reads
+FRONTEND_DIR = Path(os.getenv("FRONTEND_DIR", str(BACKEND_DIR.parent / "frontend")))
+
 # Cloud LLM providers, models and per-task routing live in models.yaml (app/llm/providers.py); their
 # API keys stay here in .env (e.g. GROQ_API_KEY), named by each provider's key_env.
 

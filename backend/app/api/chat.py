@@ -271,4 +271,5 @@ async def delete_conversation(conversation_id: str, user: dict = Depends(current
     if not await db.delete_conversation(user["id"], conversation_id):
         raise HTTPException(status_code=404, detail="Conversation not found")
     jobs.stop(await db.delete_conversation_jobs(user["id"], conversation_id))
+    await db.delete_conversation_files(user["id"], conversation_id)
 

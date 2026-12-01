@@ -62,6 +62,15 @@ GROUPS = (
            "put the papers first in the brief", "show me my daily brief", "add this RSS feed",
            "include the latest AI papers every morning", "change my brief", "what's in today's brief",
            "add a subreddit to my brief")),
+    Group("documents", ("create_pdf",),
+          ("create_pdf: only when the user asks for a PDF or for something to download or print. For a PDF "
+           "of a reply already in this chat (e.g. the questions above), leave out content. To make new material as a PDF, write the full document in content (LaTeX maths "
+           "like \\( \\frac{a}{b} \\) works), then reply in one short sentence without repeating it."),
+          ("make me a study guide as a pdf", "turn that into a pdf", "can I download this as a pdf",
+           "export the practice questions as a PDF", "create a printable study guide",
+           "make a cheat sheet I can print", "save this as a pdf", "give me a downloadable handout",
+           "put these notes in a pdf", "make practice questions I can download", "pdf version please",
+           "make a printable worksheet")),
     Group("homelab", ("homelab_stats",), "",
           ("how is my Pi doing", "is the server healthy", "check the Raspberry Pi temperature",
            "is my home server ok", "disk space on the server", "is nginx running",

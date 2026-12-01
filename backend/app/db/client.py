@@ -23,6 +23,7 @@ llm_usage = database["llm_usage"]
 llm_events = database["llm_events"]
 jobs = database["jobs"]
 uploads = database["uploads"]
+files = database["files"]
 
 VECTOR_INDEX = "exchange_vector_index"
 FACT_VECTOR_INDEX = "fact_vector_index"
@@ -54,6 +55,7 @@ async def init_db():
     await jobs.create_index([("user_id", ASCENDING), ("conversation_id", ASCENDING)])
     # Unsent attachments are removed after a day; a job keeps its own copy of the text
     await uploads.create_index("created_at", expireAfterSeconds=24 * 3600)
+    await files.create_index([("user_id", ASCENDING), ("conversation_id", ASCENDING)])
     if "llm_events" not in await database.list_collection_names():
         await database.create_collection("llm_events", capped=True, size=1_000_000, max=1000)
 

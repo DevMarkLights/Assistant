@@ -393,6 +393,20 @@
   max-width: 420px;
 }
 
+/* Columns of short cells ("#", "12"): as narrow as their content (Chat.jsx narrowColumns) */
+.bubble.assistant table.narrow-1 :is(th, td):nth-child(1),
+.bubble.assistant table.narrow-2 :is(th, td):nth-child(2),
+.bubble.assistant table.narrow-3 :is(th, td):nth-child(3),
+.bubble.assistant table.narrow-4 :is(th, td):nth-child(4),
+.bubble.assistant table.narrow-5 :is(th, td):nth-child(5),
+.bubble.assistant table.narrow-6 :is(th, td):nth-child(6),
+.bubble.assistant table.narrow-7 :is(th, td):nth-child(7),
+.bubble.assistant table.narrow-8 :is(th, td):nth-child(8) {
+  min-width: 0;
+  width: 1%;
+  white-space: nowrap;
+}
+
 .bubble.assistant th {
   background: var(--code-bg);
   font-weight: 600;
@@ -1652,4 +1666,26 @@ div.tool-call {
   overflow-x: auto;
   overflow-y: hidden;
   padding: 2px 0;
+}
+
+/* A file the assistant made (a PDF): its tool chip is a download button */
+a.tool-call.download {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-color: var(--accent);
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+a.tool-call.download:hover {
+  background: var(--surface-hover);
+}
+
+a.tool-call.download svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
 }

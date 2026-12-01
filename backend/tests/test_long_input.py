@@ -177,10 +177,10 @@ class FakeDB:
             self.replies["ex1"] = assistant_text
             return "ex1"
 
-        async def add_job(user_id, job_id, conversation_id, exchange_id, request, label, parts, lease):
+        async def add_job(user_id, job_id, conversation_id, exchange_id, request, label, parts, lease, pdf=False):
             self.jobs[job_id] = {"_id": job_id, "user_id": user_id, "conversation_id": conversation_id,
                                  "exchange_id": exchange_id, "request": request, "label": label, "parts": parts,
-                                 "done": 0, "notes": "", "status": "queued", "error": None}
+                                 "done": 0, "notes": "", "status": "queued", "error": None, "pdf": pdf}
             return dict(self.jobs[job_id])
 
         async def claim_job(user_id, job_id, lease, stale_only):

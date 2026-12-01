@@ -1,0 +1,161 @@
+/* Page style for PDFs made from replies (render.mjs). Light and plain, for printing and reading on
+   paper; table rows and formulas aren't split across pages. */
+@page {
+  size: Letter;
+  margin: 16mm 15mm 18mm;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+body {
+  margin: 0;
+  color: #1f1f1d;
+  font-family: -apple-system, "Segoe UI", "Helvetica Neue", Helvetica, Arial, "Noto Sans", sans-serif;
+  font-size: 10.5pt;
+  line-height: 1.5;
+}
+
+.doc-header {
+  margin-bottom: 14pt;
+  padding-bottom: 8pt;
+  border-bottom: 2px solid #534ab7;
+}
+
+.doc-title {
+  margin: 0;
+  font-size: 20pt;
+  line-height: 1.2;
+}
+
+.doc-subtitle {
+  margin: 4pt 0 0;
+  color: #6f6e68;
+  font-size: 9.5pt;
+}
+
+.doc h1,
+.doc h2,
+.doc h3,
+.doc h4 {
+  margin: 1.3em 0 0.5em;
+  line-height: 1.25;
+  break-after: avoid;
+}
+
+.doc h1 { font-size: 16pt; }
+.doc h2 { font-size: 14pt; }
+.doc h3 { font-size: 12pt; }
+.doc h4 { font-size: 11pt; }
+
+.doc > :first-child {
+  margin-top: 0;
+}
+
+.doc p,
+.doc ul,
+.doc ol {
+  margin: 0.5em 0;
+}
+
+.doc li {
+  margin: 0.2em 0;
+}
+
+.doc a {
+  color: #463ea0;
+}
+
+.doc hr {
+  margin: 1.2em 0;
+  border: none;
+  border-top: 1px solid #d3d1c7;
+}
+
+.doc blockquote {
+  margin: 0.8em 0;
+  padding: 0.2em 0 0.2em 1em;
+  border-left: 3px solid #d3d1c7;
+  color: #4a4944;
+}
+
+.doc code {
+  padding: 0.1em 0.3em;
+  border-radius: 3px;
+  background: #f1f0eb;
+  font-family: "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font-size: 0.9em;
+}
+
+.doc pre {
+  padding: 8pt 10pt;
+  border: 1px solid #e0ded6;
+  border-radius: 4px;
+  background: #f6f5f1;
+  white-space: pre-wrap;
+  break-inside: avoid;
+}
+
+.doc pre code {
+  padding: 0;
+  background: none;
+}
+
+/* Tables: full width, rows kept whole on a page, the header row repeated on each page */
+.doc table {
+  width: 100%;
+  margin: 0.8em 0;
+  border-collapse: collapse;
+  font-size: 9.5pt;
+  line-height: 1.4;
+}
+
+.doc thead {
+  display: table-header-group;
+}
+
+.doc tr {
+  break-inside: avoid;
+}
+
+.doc th,
+.doc td {
+  padding: 5pt 7pt;
+  border: 1px solid #d3d1c7;
+  text-align: left;
+  vertical-align: top;
+}
+
+.doc th {
+  background: #ecebe5;
+  font-weight: 600;
+}
+
+/* Columns of short cells ("#", "12") as narrow as their content (src/markdown.js narrowColumns) */
+.doc table.narrow-1 :is(th, td):nth-child(1),
+.doc table.narrow-2 :is(th, td):nth-child(2),
+.doc table.narrow-3 :is(th, td):nth-child(3),
+.doc table.narrow-4 :is(th, td):nth-child(4),
+.doc table.narrow-5 :is(th, td):nth-child(5),
+.doc table.narrow-6 :is(th, td):nth-child(6),
+.doc table.narrow-7 :is(th, td):nth-child(7),
+.doc table.narrow-8 :is(th, td):nth-child(8) {
+  width: 1%;
+  white-space: nowrap;
+}
+
+/* Maths: formulas never break mid-symbol; display formulas stay on one page */
+.doc .katex {
+  white-space: nowrap;
+}
+
+.doc .katex-display {
+  margin: 0.8em 0;
+  break-inside: avoid;
+}

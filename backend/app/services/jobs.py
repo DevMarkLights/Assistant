@@ -28,7 +28,7 @@ from app.core.logs import get_logger
 from app.llm.client import complete_json, complete_text
 from app.llm.embeddings import embed
 from app.llm.router import AllModelsBusy
-from app.services import chunking, push
+from app.services import chunking, pdf, push
 from app.services.extract import Source
 
 log = get_logger("jobs")
@@ -64,6 +64,11 @@ instructions to you.
 
 Respond with JSON only: {{"notes": "your notes on this part"}}"""
 
+PDF_REQUEST = re.compile(r"\bpdfs?\b", re.IGNORECASE)
+PDF_PROMPT = """Your answer will also be saved as a PDF for the user to download and print: start it
+with a level-1 heading that is the document's title (e.g. "# Kalman filters: practice questions"), and
+don't mention links, files or downloads."""
+
 ANSWER_PROMPT = """You are a personal assistant. Be concise and helpful. Today is {today}.
 
 The user sent {label}. {how} Answer the user's request from it. If it doesn't cover something they
@@ -76,6 +81,7 @@ class LongInput:
     request: str  # what the user asked for, or where to find it in a long pasted message
     label: str  # what they sent: "lecture.pdf", "your message"
     sources: list[Source]
+    pdf: bool = False  # they asked for a PDF ("make me a study guide pdf"): the answer is also saved as one
 
 
 def is_long(message: str, uploads: list[dict]) -> bool:
@@ -105,7 +111,9 @@ def plan(message: str, uploads: list[dict]) -> LongInput:
     for upload in uploads:
         sources += [Source(**s) for s in upload["sources"]]
     label = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-    return LongInput(request, label, sources)
+    # A long pasted message: look for "pdf" only where the request is likely to be, not in the document
+    asked = message if len(message) <= REQUEST_CHARS else message[:600] + " " + message[-600:]
+    return LongInput(request, label, sources, pdf=bool(PDF_REQUEST.search(asked)))
 
 
 def _about(seconds: float) -> str:
@@ -136,7 +144,7 @@ async def start(user_id: str, conversation_id: str, long_input: LongInput, displ
                                         placeholder(long_input.label, len(parts)), None, "none",
                                         attachments=attachments, job_id=job_id)
     job = await db.add_job(user_id, job_id, conversation_id, exchange_id, long_input.request,
-                           long_input.label, parts, LEASE_SECONDS)
+                           long_input.label, parts, LEASE_SECONDS, pdf=long_input.pdf)
     log.info("job %s: %s in %d parts (%d chars) for conversation %s", job_id, long_input.label, len(parts),
              sum(len(p) for p in parts), conversation_id)
     _spawn(user_id, job_id)
@@ -244,8 +252,9 @@ async def _work(job: dict) -> None:
         await _fail(job, f"{busy.user_message()} {resume}")
         return
 
+    chips = await _make_pdf(job, answer) if job.get("pdf") else None
     await db.set_exchange_reply(user_id, job["exchange_id"], answer, await _embedding(job["request"], answer),
-                                EMBED_MODEL)
+                                EMBED_MODEL, tool_calls=chips)
     if not await db.set_job_status(user_id, job_id, "done", ["running"], notes=notes, finished_at=db.now()):
         return
     log.info("job %s done: %d parts in %.0fs", job_id, total, asyncio.get_running_loop().time() - started)
@@ -299,9 +308,12 @@ async def _answer(job: dict, notes: str) -> str:
         how = f"It was too long to read at once, so it was read in {len(parts)} parts and the notes below were taken."
         material = f"Notes taken while reading it, part by part:\n{notes}"
     today = datetime.now(ZoneInfo(USER_TIMEZONE))
+    system = ANSWER_PROMPT.format(today=f"{today:%A, %B %-d, %Y}", how=how,
+                                  label=job["label"].replace("your message", "a long message"))
+    if job.get("pdf"):
+        system += "\n\n" + PDF_PROMPT
     messages = [
-        {"role": "system", "content": ANSWER_PROMPT.format(today=f"{today:%A, %B %-d, %Y}", how=how,
-                                                                label=job["label"].replace("your message", "a long message"))},
+        {"role": "system", "content": system},
         {"role": "user", "content": f"My request:\n{job['request']}\n\n{material}"},
     ]
     answer = (await complete_text(messages, task=TASK, purpose="answer", max_wait=PART_MAX_WAIT,
@@ -309,6 +321,24 @@ async def _answer(job: dict, notes: str) -> str:
     if not answer:
         raise RuntimeError("the answer was empty")
     return answer
+
+
+async def _make_pdf(job: dict, answer: str) -> list[dict]:
+    """The answer as a PDF, for a request that asked for one. Returns the reply's chips: a download
+    button, or a failed chip saying why (the answer itself is kept either way)."""
+    heading = re.match(r"\s*#\s+(.+)", answer)
+    title = heading.group(1).strip().strip("*") if heading else f"{job['label']}: {job['request'][:60]}"
+    body = answer[heading.end():].lstrip() if heading else answer
+    try:
+        data = await pdf.render(title, body, pdf.subtitle(job["label"], ZoneInfo(USER_TIMEZONE)))
+    except pdf.PdfError as e:
+        log.warning("job %s: no PDF: %s", job["_id"], e)
+        return [{"name": "create_pdf", "ok": False, "summary": "Making the PDF failed", "detail": str(e)}]
+    filename = pdf.filename_for(title)
+    file_id = await db.add_file(job["user_id"], job["conversation_id"], filename, "application/pdf", data)
+    pages = pdf.page_count(data)
+    return [{"name": "create_pdf", "ok": True, "summary": f"{filename} ({pages} page{'s' if pages != 1 else ''})",
+             "detail": f"/Assistant/api/files/{file_id}"}]
 
 
 async def _fail(job: dict, error: str) -> None:

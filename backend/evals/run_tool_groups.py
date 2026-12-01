@@ -39,6 +39,10 @@ CASES = [
  ("what time is it in Tokyo", set()), ("thanks!", set()), ("explain how transformers work", set()),
  ("write me a haiku about autumn", set()), ("what do you know about me", set()), ("yes do it", set()),
  ("the second one", set()), ("help me write an email to my landlord", set()), ("what's 15% of 84", set()),
+ ("can you make that into a pdf", {"documents"}), ("I want a printable version of these practice questions", {"documents"}),
+ ("export the study guide so I can download it", {"documents"}),
+ ("make me a one-page cheat sheet on Bayes rule as a pdf", {"documents"}),
+ ("make me practice questions on dynamic programming", set()),
 ]
 HELD_OUT = 19
 

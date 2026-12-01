@@ -50,11 +50,15 @@ async def add_exchange(user_id: str, conversation_id: str, user_text: str, assis
 
 
 async def set_exchange_reply(user_id: str, exchange_id: str, assistant_text: str,
-                             embedding: list[float] | None = None, embed_model: str | None = None) -> None:
-    """Replaces a reply written later (a long-input job's answer), with its embedding if given."""
+                             embedding: list[float] | None = None, embed_model: str | None = None,
+                             tool_calls: list[dict] | None = None) -> None:
+    """Replaces a reply written later (a long-input job's answer), with its embedding if given, and
+    the chips shown with it (tool_calls, e.g. a PDF's download button)."""
     update = {"assistant_text": assistant_text}
     if embedding is not None:
         update |= {"embedding": embedding, "embed_model": embed_model}
+    if tool_calls is not None:
+        update["tool_calls"] = tool_calls
     await exchanges.update_one({"_id": exchange_id, "user_id": user_id}, {"$set": update})
 
 
