@@ -361,6 +361,21 @@ def test_a_runaway_list_counts_as_repetitive_but_real_notes_do_not():
     assert not jobs._repetitive(notes)
 
 
+def test_notes_that_copy_earlier_notes_are_caught():
+    earlier = ("### Part 3 of 5\n- Predict step adds motion mean to current mean and motion variance to current "
+               "variance (prior 10 and 4, motion 12 and 4 gives 22 and 8).\n- Example: measurements 5, 6, 7, 9, 10 "
+               "and motions 1, 1, 2, 1, 1, starting at mu 0 with variance 10000.")
+    copy = ("- Predict step adds motion mean to current mean and motion variance to current variance.\n"
+            "- Example data: measurements 5, 6, 7, 9, 10 and motions 1, 1, 2, 1, 1, starting at mu 0.")
+    own = ("- Part 5 sets a programming assignment: a multidimensional Kalman filter using the matrix class.\n"
+           "- The class can make zero and identity matrices, transpose, invert and print them.\n"
+           "- Recap: Gaussians, measurement updates by multiplication, prediction by convolution; next week "
+           "covers particle filters.")
+    assert jobs._problem(copy, earlier)[0] == "repeated earlier notes"
+    assert jobs._problem(own, earlier) is None
+    assert jobs._problem(own, "") is None
+
+
 def test_short_input_with_small_files_goes_inline():
     upload = {"filename": "todo.txt", "chars": 20, "sources": [{"name": "todo.txt", "kind": "text", "text": "buy milk"}]}
     assert not jobs.is_long("What's on my list?", [upload])

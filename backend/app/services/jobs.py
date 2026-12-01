@@ -16,6 +16,7 @@
 # if that stops (a restart), the scheduler's resume_stale picks the job up from its saved progress.
 import asyncio
 import math
+import re
 import zlib
 from dataclasses import dataclass
 from datetime import datetime
@@ -269,16 +270,17 @@ async def _read_part(job: dict, i: int, notes: str) -> str:
         except ValueError:  # json.JSONDecodeError
             data = {}
         new = str(data.get("notes") or "").strip() if isinstance(data, dict) else ""
-        if new and not _repetitive(new):
+        if "\\n" in new and "\n" not in new:  # newlines escaped twice inside the JSON
+            new = new.replace("\\n", "\n")
+        problem = _problem(new, notes) if new else None
+        if new and not problem:
             break
         if new:
-            log.warning("job %s: part %d notes were repetitive (attempt %d), retrying", job["_id"], i + 1, attempt + 1)
+            log.warning("job %s: part %d notes %s (attempt %d), retrying", job["_id"], i + 1, problem[0], attempt + 1)
             fallback = fallback or new
             if attempt == 0:  # say what went wrong, once
                 messages += [{"role": "assistant", "content": new[:1000]},
-                             {"role": "user", "content": "Those notes are a long repetitive list, not notes. Write them "
-                                                         "again: describe what this part says, grouping similar items "
-                                                         "with a few examples, and include only ids that appear in it."}]
+                             {"role": "user", "content": problem[1]}]
         else:
             log.warning("job %s: part %d gave no notes (attempt %d)", job["_id"], i + 1, attempt + 1)
     else:
@@ -332,6 +334,35 @@ async def _embedding(request: str, answer: str) -> list[float] | None:
 def part_budget(total: int) -> int:
     """Characters of notes each part may have: an even share of NOTES_CHARS."""
     return max(PART_NOTES_MIN, min(PART_NOTES_MAX, NOTES_CHARS // max(total, 1)))
+
+
+COPY_OVERLAP = 0.25  # share of a part's 4-word phrases that may already be in earlier notes
+
+
+def _problem(new: str, notes: str) -> tuple[str, str] | None:
+    """Why a part's notes should be written again (for the log, and to tell the model), or None."""
+    if _repetitive(new):
+        return ("were a runaway list", "Those notes are a long repetitive list, not notes. Write them again: "
+                "describe what this part says, grouping similar items with a few examples, and include only ids "
+                "that appear in it.")
+    if _copied(new, notes) >= COPY_OVERLAP:
+        return ("repeated earlier notes", "Those notes mostly repeat the notes on earlier parts instead of "
+                "describing this part. Write them again from the text of this part only: what it covers that the "
+                "earlier parts didn't.")
+    return None
+
+
+def _phrases(text: str) -> set[tuple[str, ...]]:
+    words = re.findall(r"[a-z0-9]+", text.lower())
+    return {tuple(words[k:k + 4]) for k in range(len(words) - 3)}
+
+
+def _copied(new: str, notes: str) -> float:
+    """How much of a part's notes repeats the earlier notes: the share of its 4-word phrases already in
+    them. A part whose notes copied part 3's (and lost its own 8 pages) scored 0.33; genuine notes
+    on 11 other parts scored 0 to 0.14 (2026-12-01)."""
+    phrases = _phrases(new)
+    return len(phrases & _phrases(notes)) / len(phrases) if phrases and notes else 0.0
 
 
 def _repetitive(text: str) -> bool:
